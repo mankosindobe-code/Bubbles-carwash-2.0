@@ -1,0 +1,66 @@
+
+name: Build BUBBLES 2.0 APK
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.27.4"
+          channel: stable
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Build Android APK
+        run: |
+          flet build apk --yes --verbose
+
+      - name: Find and prepare APK
+        run: |
+          APK=$(find build -type f -name "*.apk" | head -n 1)
+
+          if [ -z "$APK" ]; then
+            echo "ERROR: APK not found!"
+            find build -type f
+            exit 1
+          fi
+
+          cp "$APK" BUBBLES-2.0.apk
+          ls -lh BUBBLES-2.0.apk
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: BUBBLES-2.0-Android
+          path: BUBBLES-2.0.apk
+          if-no-files-found: error
+          retention-days: 30
