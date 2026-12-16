@@ -42,7 +42,7 @@ jobs:
 
       - name: Build Android APK
         run: |
-          flet build apk --yes --verbose
+          flet build apk --verbose
 
       - name: Find and prepare APK
         run: |
