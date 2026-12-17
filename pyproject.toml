@@ -1,0 +1,3 @@
+
+[tool.flet]
+permissions = ["camera"]
