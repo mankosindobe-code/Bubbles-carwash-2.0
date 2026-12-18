@@ -1,5 +1,8 @@
 
 import flet as ft
+import flet_camera as fc
+import flet_permission_handler as fph
+import base64
 import json
 import os
 from datetime import datetime, date
@@ -14,7 +17,6 @@ APP_NAME = "BUBBLES 2.0"
 DATA_FILE = "bubbles2_data.json"
 RECEIPT_FOLDER = "Bubbles2Receipts"
 
-# WHITE + CHARCOAL DESIGN
 BLACK = "#202326"
 DARK = "#30363B"
 WHITE = "#FFFFFF"
@@ -62,8 +64,6 @@ def load_data():
             if key not in data:
                 data[key] = json.loads(json.dumps(value))
 
-        # Upgrade the original default PIN on existing installations.
-        # A PIN that the boss already changed will be preserved.
         if data.get("boss_pin") == "1234":
             data["boss_pin"] = "bubbles123"
 
@@ -104,6 +104,13 @@ def main(page: ft.Page):
     role = None
     staff_name = ""
     current_screen = "login"
+
+    # Camera permission service
+    permission_handler = fph.PermissionHandler()
+    page.services.append(permission_handler)
+
+    # Captured photo stays in memory for now.
+    last_licence_photo = None
 
     # =================================================
     # GENERAL HELPERS
@@ -257,27 +264,6 @@ def main(page: ft.Page):
             )
         )
         page.update()
-
-    def info_card(title, subtitle=None):
-        items = [
-            ft.Text(
-                title,
-                weight=ft.FontWeight.BOLD,
-                color=BLACK
-            )
-        ]
-
-        if subtitle:
-            items.append(
-                ft.Text(subtitle, color=GREY, size=12)
-            )
-
-        return ft.Container(
-            bgcolor=WHITE,
-            padding=14,
-            border_radius=12,
-            content=ft.Column(items, spacing=4)
-        )
 
     # =================================================
     # LOGIN
@@ -456,13 +442,16 @@ def main(page: ft.Page):
         screen_layout("Dashboard", controls)
 
     # =================================================
-    # VEHICLE ENTRY
+    # VEHICLE ENTRY + CAMERA
     # =================================================
 
     def pos_screen():
+        nonlocal last_licence_photo
+
         customer = make_field("Customer name")
         registration = make_field("Vehicle registration")
         vehicle_name = make_field("Vehicle make and model")
+
         vehicle_type = ft.Dropdown(
             label="Vehicle category",
             options=[
@@ -489,11 +478,136 @@ def main(page: ft.Page):
 
         paid = make_field("Amount received (R)", number=True)
 
-        def scanner_info(e):
-            notify(
-                "Camera OCR is not connected yet. Enter vehicle details manually.",
-                BLUE
-            )
+        # Camera controls
+        camera_preview = fc.Camera(
+            preview_enabled=True
+        )
+
+        camera_status = ft.Text(
+            "Camera is closed.",
+            color=GREY,
+            size=12
+        )
+
+        photo_preview = ft.Image(
+            width=300,
+            height=220,
+            fit=ft.ImageFit.CONTAIN,
+            visible=False
+        )
+
+        camera_panel = ft.Container(
+            visible=False,
+            bgcolor=WHITE,
+            padding=12,
+            border_radius=12,
+            content=ft.Column([
+                ft.Text(
+                    "LICENCE-DISC CAMERA",
+                    weight=ft.FontWeight.BOLD,
+                    color=BLACK
+                ),
+                ft.Text(
+                    "Position the licence disc clearly inside the camera view.",
+                    color=GREY,
+                    size=12
+                ),
+                ft.Container(
+                    content=camera_preview,
+                    height=350,
+                    width=320,
+                    bgcolor="#111111",
+                    border_radius=10,
+                    clip_behavior=ft.ClipBehavior.HARD_EDGE
+                ),
+                camera_status,
+                make_button(
+                    "CAPTURE PHOTO",
+                    None,
+                    BLACK
+                ),
+                photo_preview
+            ], spacing=10)
+        )
+
+        capture_button = camera_panel.content.controls[4]
+
+        async def capture_photo(e):
+            nonlocal last_licence_photo
+
+            try:
+                photo_bytes = await camera_preview.take_picture()
+
+                last_licence_photo = photo_bytes
+
+                photo_preview.src_base64 = base64.b64encode(
+                    photo_bytes
+                ).decode("utf-8")
+
+                photo_preview.visible = True
+                camera_status.value = (
+                    "Photo captured. OCR is the next development step."
+                )
+
+                page.update()
+
+            except Exception as error:
+                camera_status.value = f"Photo capture failed: {error}"
+                page.update()
+
+        capture_button.on_click = capture_photo
+
+        async def scanner_info(e):
+            camera_panel.visible = True
+            camera_status.value = "Requesting camera permission..."
+            photo_preview.visible = False
+            page.update()
+
+            try:
+                permission = await permission_handler.request(
+                    fph.Permission.CAMERA
+                )
+
+                if permission != fph.PermissionStatus.GRANTED:
+                    camera_status.value = (
+                        "Camera permission was not granted. "
+                        "Please allow camera access in app settings."
+                    )
+                    page.update()
+                    return
+
+                camera_status.value = "Looking for phone cameras..."
+                page.update()
+
+                cameras = await camera_preview.get_available_cameras()
+
+                if not cameras:
+                    camera_status.value = "No camera was found on this device."
+                    page.update()
+                    return
+
+                camera_status.value = "Starting camera..."
+                page.update()
+
+                await camera_preview.initialize(
+                    description=cameras[0],
+                    resolution_preset=fc.ResolutionPreset.MEDIUM,
+                    enable_audio=False,
+                    image_format_group=fc.ImageFormatGroup.JPEG
+                )
+
+                camera_status.value = (
+                    "Camera ready. You can capture the licence disc."
+                )
+                page.update()
+
+            except Exception as error:
+                camera_status.value = f"Camera error: {error}"
+                page.update()
+
+        def close_camera(e):
+            camera_panel.visible = False
+            page.update()
 
         def complete_sale(e):
             name = (customer.value or "").strip()
@@ -589,7 +703,6 @@ def main(page: ft.Page):
                 save_data(data)
                 os.makedirs(RECEIPT_FOLDER, exist_ok=True)
 
-                # No personal phone number is printed on receipts.
                 receipt = (
                     "================================\n"
                     f"       {data['business_name']}\n"
@@ -681,17 +794,23 @@ def main(page: ft.Page):
                         weight=ft.FontWeight.BOLD
                     ),
                     ft.Text(
-                        "Camera and offline OCR integration is not "
-                        "connected in this build.",
+                        "Open the camera to photograph a licence disc. "
+                        "Automatic text reading is not connected yet.",
                         color=GREY,
                         size=12
                     ),
                     make_button(
-                        "SCAN LICENCE DISC",
+                        "OPEN CAMERA",
                         scanner_info,
                         DARK
                     )
                 ])
+            ),
+            camera_panel,
+            make_button(
+                "CLOSE CAMERA PANEL",
+                close_camera,
+                DARK
             ),
             vehicle_name,
             vehicle_type,
