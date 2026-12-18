@@ -36,7 +36,7 @@ jobs:
 
       - name: Build Android APK
         run: |
-          flet build apk --verbose
+          flet build apk --verbose --android-permissions android.permission.CAMERA=true
 
       - name: Find and prepare APK
         run: |
