@@ -1,11 +1,11 @@
 
 import re
-import os
-import flet as ft
+import flet_camera as fc
 
 
 def extract_registration(text: str):
     """Extract a possible South African vehicle registration."""
+
     if not text:
         return None
 
@@ -19,6 +19,7 @@ def extract_registration(text: str):
 
     for pattern in patterns:
         match = re.search(pattern, text)
+
         if match:
             return re.sub(r"\s+", "", match.group())
 
@@ -26,25 +27,62 @@ def extract_registration(text: str):
 
 
 def process_ocr_text(text: str):
-    """Prepare OCR text and extract vehicle registration."""
+    """Process recognised text from a licence disc."""
+
     registration = extract_registration(text)
 
     return {
         "registration": registration or "",
-        "raw_text": text.strip(),
+        "raw_text": text.strip() if text else "",
         "success": registration is not None,
     }
 
 
+def create_camera():
+    """Create the camera preview control."""
+
+    return fc.Camera(
+        preview_enabled=True
+    )
+
+
+async def get_camera_list(camera):
+    """Find available phone cameras."""
+
+    return await camera.get_available_cameras()
+
+
+async def start_camera(camera, camera_description):
+    """Initialize the selected camera."""
+
+    await camera.initialize(
+        description=camera_description,
+        resolution_preset=fc.ResolutionPreset.MEDIUM,
+        enable_audio=False,
+        image_format_group=fc.ImageFormatGroup.JPEG,
+    )
+
+    return True
+
+
+async def capture_licence_disc(camera):
+    """Capture a licence-disc photograph."""
+
+    return await camera.take_picture()
+
+
 def scanner_status():
-    """Return basic scanner availability information."""
+    """Report scanner component status."""
+
     return {
         "available": True,
-        "mode": "OCR text processing",
-        "camera_ready": False,
+        "camera_ready": True,
+        "ocr_ready": False,
+        "online_ocr_ready": False,
+        "offline_ocr_ready": False,
         "message": (
-            "Text processing is ready. "
-            "Camera and OCR integration must still be configured."
+            "Camera functions and registration text "
+            "processing are prepared. OCR engines "
+            "still need to be connected."
         ),
     }
-
