@@ -1,4 +1,3 @@
-
 import flet as ft
 import flet_camera as fc
 import flet_permission_handler as fph
@@ -1201,4 +1200,8 @@ def main(page: ft.Page):
     render()
 
 
-ft.app(target=main)
+# =====================================================
+# APPLICATION ENTRY POINT
+# =====================================================
+
+ft.run(main)
